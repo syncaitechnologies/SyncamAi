@@ -12,6 +12,7 @@ import "../src/styles.css";
 import "../src/live.css";
 
 const mode = new URLSearchParams(window.location.search).get("box") ?? "online";
+const whatsApp = new URLSearchParams(window.location.search).get("wa") ?? "on";
 storeWorkspace({ tenantId: "tenant-fixture", siteIds: [], roles: ["super_admin"] });
 const site = { id: "site-fixture", name: "Fixture warehouse", timezone: "America/Toronto", status: "active" };
 const seen = new Date(Date.now() - (mode === "offline" ? 45 : 1) * 60_000).toISOString();
@@ -24,6 +25,16 @@ function Fixture() {
     siteId: site.id,
     async listSiteKeys() { return [key]; },
     async listTelegram() { return { targets: [], bot: "SyncCamFixtureBot" }; },
+    // ?wa=plan: not in the plan, ?wa=off: switched off, ?wa=none: server has no WhatsApp.
+    async listWhatsApp() {
+      if (whatsApp === "none") throw new Error("WhatsApp alerts are not configured.");
+      return {
+        targets: [{ id: "wa-1", site_id: site.id, number: "+9198•••••210", profile_name: "Ravi", min_severity: "medium", muted: false }],
+        number: "919000000000", included: whatsApp !== "plan", on: whatsApp !== "off",
+      };
+    },
+    async createWhatsAppLink() { return { code: "ABCD2345", number: "919000000000", expires_at: new Date(Date.now() + 15 * 60_000).toISOString() }; },
+    async deleteWhatsApp(id: string) { setLog((current) => [...current, `delete whatsapp ${id}`]); },
     async restartSiteBox(siteId: string) {
       setLog((current) => [...current, `restart ${siteId}`]);
       await new Promise((resolve) => setTimeout(resolve, 800));

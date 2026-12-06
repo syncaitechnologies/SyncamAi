@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -19,6 +20,26 @@ var ErrEvidenceNotFound = errors.New("alert evidence not found")
 // most one notification per alert. Implementations must not block for long.
 type Notifier interface {
 	AlertCreated(ctx context.Context, alert Alert, evidenceRefs []string)
+}
+
+// Notifiers tells several channels (Telegram, WhatsApp) about each alert at
+// the same time, so one slow channel does not delay the others.
+type Notifiers []Notifier
+
+// AlertCreated implements Notifier and returns when every channel is done.
+func (n Notifiers) AlertCreated(ctx context.Context, alert Alert, evidenceRefs []string) {
+	var wg sync.WaitGroup
+	for _, notifier := range n {
+		if notifier == nil {
+			continue
+		}
+		wg.Add(1)
+		go func(notifier Notifier) {
+			defer wg.Done()
+			notifier.AlertCreated(ctx, alert, evidenceRefs)
+		}(notifier)
+	}
+	wg.Wait()
 }
 
 // NewProjectorWithNotifier builds the alert projector with post-commit
