@@ -6,9 +6,12 @@
     # in the release workflow (key from the SYNCAM_RELEASE_SIGNING_KEY secret)
     python installer/release_manifest.py sign --installer dist/SyncCamSetup-0.1.0.exe \
         --version 0.1.0 --tag box-v0.1.0 --out dist
+    python installer/release_manifest.py sign --platform linux-x86_64 \
+        --installer dist/SyncCamBox-linux-x86_64-0.1.0.tar.gz --version 0.1.0 --tag box-v0.1.0 --out dist
 
-Writes syncam-box-manifest.json and syncam-box-manifest.json.sig (Ed25519,
-base64). Boxes verify the signature with the public keys in
+Writes syncam-box-manifest.json (Windows) or
+syncam-box-manifest-linux-x86_64.json (Linux) and its .sig (Ed25519, base64).
+Boxes verify the signature with the public keys in
 ai-services/src/syncam_ai/site_worker/release_keys.py.
 """
 
@@ -24,6 +27,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 REPOSITORY = "https://github.com/syncaitechnologies/SyncamAi"
+# Must match _RELEASES in ai-services/src/syncam_ai/site_worker/updater.py.
+MANIFESTS = {"windows": "syncam-box-manifest.json", "linux-x86_64": "syncam-box-manifest-linux-x86_64.json"}
 
 
 def generate_key(out: Path) -> int:
@@ -46,7 +51,7 @@ def generate_key(out: Path) -> int:
     return 0
 
 
-def sign(installer: Path, version: str, tag: str, out: Path, notes: str) -> int:
+def sign(installer: Path, version: str, tag: str, out: Path, notes: str, platform: str = "windows") -> int:
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
@@ -71,8 +76,9 @@ def sign(installer: Path, version: str, tag: str, out: Path, notes: str) -> int:
     }
     body = (json.dumps(manifest, indent=2) + "\n").encode()
     out.mkdir(parents=True, exist_ok=True)
-    (out / "syncam-box-manifest.json").write_bytes(body)
-    (out / "syncam-box-manifest.json.sig").write_text(base64.b64encode(key.sign(body)).decode() + "\n", encoding="ascii")
+    name = MANIFESTS[platform]
+    (out / name).write_bytes(body)
+    (out / f"{name}.sig").write_text(base64.b64encode(key.sign(body)).decode() + "\n", encoding="ascii")
     print(f"Signed manifest for {installer.name} ({manifest['sha256']}).")
     return 0
 
@@ -88,10 +94,11 @@ def main(argv: list[str] | None = None) -> int:
     signing.add_argument("--tag", required=True)
     signing.add_argument("--out", type=Path, required=True)
     signing.add_argument("--notes", default="")
+    signing.add_argument("--platform", choices=sorted(MANIFESTS), default="windows")
     args = parser.parse_args(argv)
     if args.command == "generate-key":
         return generate_key(args.out)
-    return sign(args.installer, args.version, args.tag, args.out, args.notes)
+    return sign(args.installer, args.version, args.tag, args.out, args.notes, args.platform)
 
 
 if __name__ == "__main__":

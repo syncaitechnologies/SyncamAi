@@ -238,15 +238,67 @@ icacls C:\ProgramData\SyncCam\* /reset /T /C /Q
 Start-ScheduledTask -TaskName "SyncCam Box"
 ```
 
+## Install (Linux): one command
+
+For a Linux computer at the site that stays on: Ubuntu 20.04 or later, Debian 11
+or later (or another distribution of that age), Intel or AMD 64-bit, with
+systemd. ARM boards (Raspberry Pi, Jetson) are not supported yet.
+
+1. In the dashboard, **Configuration → Site box → Pair a site box**. Under the
+   code it shows a Linux command with the code filled in; **Copy Linux
+   command** copies it.
+2. Paste it into a terminal on that computer. It looks like this and asks for
+   the sudo password:
+
+   ```sh
+   curl -fsSL https://github.com/syncaitechnologies/SyncamAi/releases/latest/download/SyncCamBox-linux-x86_64.tar.gz | tar -xz && sudo ./syncam-box/install.sh --code K7Q4-XM92
+   ```
+
+   `install.sh` then
+   - copies the program to `/opt/syncam-box/<version>`, with
+     `/opt/syncam-box/current` pointing at the running version,
+   - creates `/var/lib/syncam` (config, encrypted vault and its key, models,
+     alert spool, logs), readable only by root,
+   - downloads the detection model, pairs the box, and
+   - installs and starts the **syncam-box** systemd service, which runs as root,
+     starts with the computer and restarts a minute after any stop.
+3. **Configuration → Cameras → Find cameras** adds the cameras, as on Windows.
+
+Running `sudo ./syncam-box/install.sh` again without `--code` reinstalls and
+keeps the pairing. The status page is <http://127.0.0.1:8790> on that computer.
+
+**Keep the computer awake.** The service runs the box under `systemd-inhibit`,
+so the computer does not suspend while the box runs; the status page shows
+**Keeping this computer awake**. `systemd-inhibit --list` shows the lock. On a
+laptop, set the lid action to do nothing (`HandleLidSwitch=ignore` in
+`/etc/systemd/logind.conf`). `"keep_awake": false` has no effect on Linux.
+
+**Updates** work as on Windows, from `syncam-box-manifest-linux-x86_64.json`.
+The box downloads the signed `.tar.gz`, unpacks it in `/var/lib/syncam/updates`
+and starts its `install.sh` as a separate `syncam-box-update` unit, which
+switches `/opt/syncam-box/current` to the new version and restarts the service.
+The previous version stays in `/opt/syncam-box`; to roll back by hand, point
+`current` at it (`sudo ln -sfn /opt/syncam-box/<old> /opt/syncam-box/current`)
+and `sudo systemctl restart syncam-box`.
+
+**Logs:** `journalctl -u syncam-box`, `/var/lib/syncam/logs/syncam-box.log`,
+`setup.log`, and `/var/lib/syncam/updates/install-<version>.log` for updates.
+Pair again with `sudo /opt/syncam-box/current/syncam-box pair --code <code>`.
+
+**Uninstall:** `sudo /opt/syncam-box/current/uninstall.sh`. It keeps
+`/var/lib/syncam`; delete it (`sudo rm -rf /var/lib/syncam`) and revoke the
+box's key in the dashboard to remove everything.
+
 ### Publishing a release (maintainers)
 
 1. Set `VERSION` in `ai-services/src/syncam_ai/site_worker/version.py` and
    merge it.
 2. Push a tag `box-v<VERSION>`. The `site-box-installer` workflow builds the
-   installer on Windows (PyInstaller 6.11.1 + Inno Setup 6), signs the update
-   manifest with the `SYNCAM_RELEASE_SIGNING_KEY` repository secret and
+   installer on Windows (PyInstaller 6.11.1 + Inno Setup 6) and the Linux
+   package with `installer/build-linux.sh` in a Debian 11 container, signs both
+   update manifests with the `SYNCAM_RELEASE_SIGNING_KEY` repository secret and
    publishes the GitHub release. Every pull request that touches the site box
-   also builds the installer as a 7-day workflow artifact.
+   also builds both as 7-day workflow artifacts.
 3. The release key was created with
    `python installer/release_manifest.py generate-key --out <private file>`.
    Its private half lives only in that secret and the maintainer's private

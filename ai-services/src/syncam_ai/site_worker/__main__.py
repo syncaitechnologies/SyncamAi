@@ -6,12 +6,13 @@
     python -m syncam_ai.site_worker liveness --config site.json [--camera <id>]
     python -m syncam_ai.site_worker pair     --config site.json --code K7Q4-XM92
 
-The installed program (syncam-box.exe) takes the same commands; without
---config it uses the box folder (%ProgramData%\\SyncCam, see home.py):
+The installed program (syncam-box.exe on Windows, syncam-box on Linux) takes
+the same commands; without --config it uses the box folder
+(%ProgramData%\\SyncCam or /var/lib/syncam, see home.py):
 
-    syncam-box.exe setup --code-file <file>   create the folder, download the model, pair
-    syncam-box.exe run --log-file <file>      what the start-up task runs
-    syncam-box.exe update-check | selftest | --version
+    syncam-box setup --code-file <file>   create the folder, download the model, pair
+    syncam-box run --log-file <file>      what the start-up task or service runs
+    syncam-box update-check | selftest | --version
 """
 
 from __future__ import annotations
@@ -38,7 +39,7 @@ _LOG = logging.getLogger("syncam.site_worker")
 
 
 def _installed() -> bool:
-    """True inside the PyInstaller build that SyncCamSetup.exe installs."""
+    """True inside the PyInstaller build that the Windows or Linux installer installs."""
 
     return bool(getattr(sys, "frozen", False))
 
@@ -267,10 +268,10 @@ def command_setup(code: str | None, name: str | None, backend_url: str) -> int:
             paired = pair_box(vault, str(raw["backend_url"]), code, label=name)
             _LOG.info("paired with site %s", paired.site_id)
         except (ValueError, BackendError) as error:
-            _LOG.error("pairing failed: %s. Create a new code in the dashboard and run: syncam-box.exe pair --code <code>", error)
+            _LOG.error("pairing failed: %s. Create a new code in the dashboard and run: syncam-box pair --code <code>", error)
             result = 1
     else:
-        _LOG.warning("not paired yet: run syncam-box.exe pair --code <code from the dashboard>")
+        _LOG.warning("not paired yet: run syncam-box pair --code <code from the dashboard>")
     return result
 
 
@@ -357,7 +358,7 @@ def wait_until_paired(config_path: Path, *, poll_seconds: float = 5.0) -> LocalC
     raw = json.loads(config_path.read_text(encoding="utf-8"))
     message = {"message": f"Version {VERSION}. Waiting for pairing."}
     server = _status_server(int(raw.get("status_port", 8790)), lambda: {"version": VERSION, "paired": False, "worker": {}, "update": message})
-    _LOG.warning("this box is not paired: run syncam-box.exe pair --code <code from the dashboard>")
+    _LOG.warning("this box is not paired: run syncam-box pair --code <code from the dashboard>")
     try:
         while True:
             time.sleep(poll_seconds)
@@ -612,7 +613,7 @@ def _serve(config: LocalConfig, session: _Session, cleanup: list[Any]) -> None:
         from .updater import Updater
 
         updates = (config.vault.parent if config.vault is not None else config.spool_dir.parent) / "updates"
-        updater = Updater(VERSION, updates, install=sys.platform == "win32")
+        updater = Updater(VERSION, updates, install=sys.platform in ("win32", "linux"))
         updater.start()
         cleanup.append(updater.stop)
 

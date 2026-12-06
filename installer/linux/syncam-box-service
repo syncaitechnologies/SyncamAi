@@ -1,0 +1,15 @@
+#!/bin/sh
+# What the syncam-box systemd service runs. While the box runs it holds a
+# systemd sleep inhibitor (like media players do), so the computer does not
+# sleep and stop sending alerts. On a computer without systemd-logind the box
+# runs without it and its status page says the computer may sleep.
+box=/opt/syncam-box/current/syncam-box
+log=/var/lib/syncam/logs/syncam-box.log
+if systemd-inhibit --list >/dev/null 2>&1; then
+  SYNCAM_SLEEP_INHIBITED=1
+  export SYNCAM_SLEEP_INHIBITED
+  exec systemd-inhibit --what=sleep:idle --who="SyncCam Box" \
+    --why="Watching the cameras and sending alerts" --mode=block \
+    "$box" run --log-file "$log"
+fi
+exec "$box" run --log-file "$log"

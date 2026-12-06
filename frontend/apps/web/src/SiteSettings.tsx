@@ -5,7 +5,7 @@ import { CameraDiscovery } from "./CameraDiscovery";
 import { Icon } from "./icon";
 import { qrMatrix, qrSvgPath } from "./qr";
 import type { PairingCode, SiteKey, TelegramTarget } from "./syncam-api";
-import { canRestart } from "./site-box-model";
+import { BOX_LINUX_URL, canRestart, linuxInstallCommand } from "./site-box-model";
 import type { WorkspaceData } from "./use-workspace";
 import { canManage, readWorkspace } from "./workspace";
 
@@ -195,6 +195,8 @@ export function SiteSettings({ workspace, onNotify }: { workspace: WorkspaceData
           <div className="live-download">
             <a className="live-link" href={BOX_INSTALLER_URL} rel="noopener noreferrer"><Icon name="download" size={14} />Download SyncCamSetup.exe</a>
             <small className="live-muted">Windows 10 or 11, 64-bit. Run it on a PC at the site that stays on and is on the same network as the cameras, then pair it with a code below. The box keeps the PC from going to sleep while it runs; a laptop's lid must stay open or be set to "Do nothing".</small>
+            <a className="live-link" href={BOX_LINUX_URL} rel="noopener noreferrer"><Icon name="download" size={14} />Download for Linux</a>
+            <small className="live-muted">Ubuntu 20.04+ or Debian 11+, Intel or AMD 64-bit, with systemd. Create a pairing code below to get a one-line install command.</small>
           </div>
           {manage && site && activeKeys.length > 0 && (
             <div className="live-restart">
@@ -247,8 +249,11 @@ export function SiteSettings({ workspace, onNotify }: { workspace: WorkspaceData
                 type this code when it asks. If Windows SmartScreen warns, choose <em>More info → Run anyway</em>.
                 The code works once and expires at {new Date(pairing.expires_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.
               </small>
+              <small>On a Linux computer, run this in a terminal instead:</small>
+              <code className="live-command">{linuxInstallCommand(pairing.code)}</code>
               <div>
                 <button type="button" onClick={() => copy(pairing.code, onNotify)}>Copy code</button>
+                <button type="button" className="secondary" onClick={() => copy(linuxInstallCommand(pairing.code), onNotify)}>Copy Linux command</button>
                 <button type="button" className="secondary" onClick={() => { setPairing(null); refresh(); }}>Done</button>
               </div>
             </div>

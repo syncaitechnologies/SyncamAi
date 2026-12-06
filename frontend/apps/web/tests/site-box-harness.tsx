@@ -24,6 +24,7 @@ function Fixture() {
     siteId: site.id,
     async listSiteKeys() { return [key]; },
     async listTelegram() { return { targets: [], bot: "SyncCamFixtureBot" }; },
+    async createPairingCode() { return { code: "K7Q4-XM92", expires_at: new Date(Date.now() + 15 * 60_000).toISOString() }; },
     async restartSiteBox(siteId: string) {
       setLog((current) => [...current, `restart ${siteId}`]);
       await new Promise((resolve) => setTimeout(resolve, 800));
