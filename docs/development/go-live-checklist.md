@@ -37,6 +37,7 @@ this work:
 | `SYNCAM_TELEGRAM_BOT_HANDLE` | the bot username without `@` |
 | `SYNCAM_BROWSER_ORIGINS` | must include `https://syncam-ai-alert-center.vercel.app` |
 | `SYNCAM_OWNER_TELEGRAM_CHAT_ID` | optional: your own Telegram chat ID, to be told when any client's site box goes offline |
+| `SYNCAM_WHATSAPP_*` | optional: WhatsApp alerts; see [whatsapp-alerts.md](whatsapp-alerts.md) for all seven |
 
 **Site box offline alerts.** When a site box sends no heartbeat for 10 minutes,
 its site's linked Telegram chats get "🔴 Site box offline", and "🟢 Site box

@@ -226,7 +226,7 @@ func TestOwnerSetsWhichFeaturesEachPlanIncludes(t *testing.T) {
 	admin := &fakeFeatureAdmin{}
 	handler := New(fakeVerifier{principal: platformOperator()}, admin)
 	response := adminRequest(handler, http.MethodGet, "/v1/admin/workspaces", "")
-	if !strings.Contains(response.Body.String(), `"features":{"attendance":true,"insights":false,"loitering":true,"weapon":true,"zone_alerts":true}`) {
+	if !strings.Contains(response.Body.String(), `"features":{"attendance":true,"insights":false,"loitering":true,"weapon":true,"whatsapp_alerts":false,"zone_alerts":true}`) {
 		t.Fatalf("owner list shows included features: %s", response.Body.String())
 	}
 	recorder := httptest.NewRecorder()

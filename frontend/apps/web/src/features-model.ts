@@ -2,7 +2,7 @@
 // switch and its cameras. The API decides what is allowed; this only words it.
 
 export type FeatureKey =
-  | "zone_alerts" | "loitering" | "attendance" | "weapon" | "insights" | "live_view" | "camera_health"
+  | "zone_alerts" | "loitering" | "attendance" | "weapon" | "insights" | "whatsapp_alerts" | "live_view" | "camera_health"
   | "fire_smoke" | "fall" | "fight" | "ppe" | "number_plates";
 
 export type FeatureStatus = "available" | "preview" | "always_on" | "coming_soon";
@@ -80,6 +80,12 @@ export const FEATURE_TEXT: Record<FeatureKey, FeatureText> = {
     summary: "Counts visitors at your door and measures how long tables stay in use. No faces and nothing that identifies a person.",
     goodFor: "Restaurants, cafés and food courts",
     icon: "chart", noun: ["visitor", "visitors"], security: false,
+  },
+  whatsapp_alerts: {
+    name: "WhatsApp alerts",
+    summary: "Sends every alert with its photo to the WhatsApp numbers you link in Configuration. Alerts still reach the dashboard and Telegram.",
+    goodFor: "Owners and guards who live on WhatsApp",
+    icon: "bell", noun: ["message", "messages"], security: false,
   },
   live_view: {
     name: "Live view",

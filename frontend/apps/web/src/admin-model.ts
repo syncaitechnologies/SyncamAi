@@ -27,6 +27,7 @@ export const PLAN_FEATURES: { key: string; label: string }[] = [
   { key: "attendance", label: "Face attendance" },
   { key: "weapon", label: "Possible weapon (preview)" },
   { key: "insights", label: "Visitor and table insights" },
+  { key: "whatsapp_alerts", label: "WhatsApp alerts" },
 ];
 
 export const NOTHING_CHANGED = "Nothing has changed.";

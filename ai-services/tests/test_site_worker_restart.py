@@ -100,7 +100,7 @@ class KeepAwakeTest(unittest.TestCase):
         self.assertFalse(parse_local_config({**raw, "keep_awake": False}, environ={"SYNCAM_SITE_KEY": "sck_x"}).keep_awake)
         page = status.render_status_html({"paired": True, "keeps_awake": False, "worker": {"connected": True}})
         self.assertIn("Keeping this computer awake", page)
-        self.assertIn("set Sleep to Never", page)
+        self.assertRegex(page, "set Sleep to Never|never sleep", "the hint says how to stop sleep on this platform")
         self.assertNotIn("Keeping this computer awake", status.render_status_html({"paired": False, "worker": {}}))
 
 

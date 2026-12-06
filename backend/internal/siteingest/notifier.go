@@ -39,8 +39,7 @@ type TelegramNotifier struct {
 	Now      func() time.Time
 	Logf     func(string, ...any)
 
-	mu   sync.Mutex
-	last map[string]time.Time
+	gate cooldownGate
 }
 
 var severityRank = map[string]int{"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
@@ -79,21 +78,72 @@ func Caption(alert alerting.Alert, labels AlertLabels) string {
 	if labels.CameraName != "" {
 		builder.WriteString("Camera: " + labels.CameraName + "\n")
 	}
-	occurred := alert.OccurredAt
-	zone := "UTC"
-	if labels.Timezone != "" {
-		if location, err := time.LoadLocation(labels.Timezone); err == nil {
-			occurred = occurred.In(location)
-			zone = labels.Timezone
-		}
-	}
-	builder.WriteString("Time: " + occurred.Format("02 Jan 2006, 15:04:05") + " (" + zone + ")\n")
+	builder.WriteString("Time: " + localTime(alert.OccurredAt, labels.Timezone) + "\n")
 	if alert.EventType != "camera_health" {
 		builder.WriteString(fmt.Sprintf("Confidence: %.0f%%\n", alert.Confidence*100))
 	}
 	builder.WriteString("Severity: " + strings.ToUpper(alert.Severity) + "\n")
 	builder.WriteString("Open the SyncCam dashboard to review and acknowledge.")
 	return builder.String()
+}
+
+// localTime formats when an alert happened in the site's time zone, for
+// example "06 Dec 2026, 15:04:05 (Asia/Kolkata)"; UTC when the zone is unknown.
+func localTime(occurred time.Time, timezone string) string {
+	zone := "UTC"
+	if timezone != "" {
+		if location, err := time.LoadLocation(timezone); err == nil {
+			occurred = occurred.In(location)
+			zone = timezone
+		}
+	}
+	return occurred.Format("02 Jan 2006, 15:04:05") + " (" + zone + ")"
+}
+
+// cooldownGate suppresses repeat notifications for the same zone and event
+// type within a cooldown. Each channel keeps its own gate.
+type cooldownGate struct {
+	mu   sync.Mutex
+	last map[string]time.Time
+}
+
+func (g *cooldownGate) allow(alert alerting.Alert, now time.Time, cooldown time.Duration) bool {
+	key := alert.TenantID + "|" + alert.SiteID + "|" + alert.ZoneID + "|" + alert.EventType
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.last == nil {
+		g.last = map[string]time.Time{}
+	}
+	if previous, ok := g.last[key]; ok && now.Sub(previous) < cooldown {
+		return false
+	}
+	g.last[key] = now
+	if len(g.last) > 10000 {
+		for stored, at := range g.last {
+			if now.Sub(at) > cooldown {
+				delete(g.last, stored)
+			}
+		}
+	}
+	return true
+}
+
+// alertSnapshot returns the alert's snapshot JPEG, or nil when it has none.
+func alertSnapshot(ctx context.Context, evidence EvidenceStore, tenantID string, evidenceRefs []string, logf func(string, ...any)) []byte {
+	if evidence == nil {
+		return nil
+	}
+	for _, ref := range evidenceRefs {
+		if strings.HasPrefix(ref, SnapshotRefPrefix) {
+			data, err := evidence.Get(ctx, tenantID, ref)
+			if err != nil {
+				logf("alert snapshot unavailable: %v", err)
+				return nil
+			}
+			return data
+		}
+	}
+	return nil
 }
 
 func (n *TelegramNotifier) now() time.Time {
@@ -115,25 +165,7 @@ func (n *TelegramNotifier) allow(alert alerting.Alert) bool {
 	if cooldown == 0 {
 		cooldown = DefaultCooldown
 	}
-	key := alert.TenantID + "|" + alert.SiteID + "|" + alert.ZoneID + "|" + alert.EventType
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if n.last == nil {
-		n.last = map[string]time.Time{}
-	}
-	now := n.now()
-	if previous, ok := n.last[key]; ok && now.Sub(previous) < cooldown {
-		return false
-	}
-	n.last[key] = now
-	if len(n.last) > 10000 {
-		for stored, at := range n.last {
-			if now.Sub(at) > cooldown {
-				delete(n.last, stored)
-			}
-		}
-	}
-	return true
+	return n.gate.allow(alert, n.now(), cooldown)
 }
 
 // AlertCreated implements alerting.Notifier.
@@ -162,19 +194,7 @@ func (n *TelegramNotifier) AlertCreated(parent context.Context, alert alerting.A
 		labels = n.Describe(ctx, alert)
 	}
 	caption := Caption(alert, labels)
-	var photo []byte
-	if n.Evidence != nil {
-		for _, ref := range evidenceRefs {
-			if strings.HasPrefix(ref, SnapshotRefPrefix) {
-				if data, err := n.Evidence.Get(ctx, alert.TenantID, ref); err == nil {
-					photo = data
-				} else {
-					n.logf("alert snapshot unavailable: %v", err)
-				}
-				break
-			}
-		}
-	}
+	photo := alertSnapshot(ctx, n.Evidence, alert.TenantID, evidenceRefs, n.logf)
 	for _, target := range recipients {
 		if photo != nil {
 			err = n.Client.SendPhoto(ctx, target.ChatID, caption, photo)

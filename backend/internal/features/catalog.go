@@ -12,18 +12,20 @@ package features
 type Key string
 
 const (
-	ZoneAlerts   Key = "zone_alerts"
-	Loitering    Key = "loitering"
-	Attendance   Key = "attendance"
-	Weapon       Key = "weapon"
-	Insights     Key = "insights"
-	LiveView     Key = "live_view"
-	CameraHealth Key = "camera_health"
-	FireSmoke    Key = "fire_smoke"
-	Fall         Key = "fall"
-	Fight        Key = "fight"
-	PPE          Key = "ppe"
-	NumberPlates Key = "number_plates"
+	ZoneAlerts Key = "zone_alerts"
+	Loitering  Key = "loitering"
+	Attendance Key = "attendance"
+	Weapon     Key = "weapon"
+	Insights   Key = "insights"
+	// WhatsAppAlerts sends alerts to linked WhatsApp numbers (ADR-022).
+	WhatsAppAlerts Key = "whatsapp_alerts"
+	LiveView       Key = "live_view"
+	CameraHealth   Key = "camera_health"
+	FireSmoke      Key = "fire_smoke"
+	Fall           Key = "fall"
+	Fight          Key = "fight"
+	PPE            Key = "ppe"
+	NumberPlates   Key = "number_plates"
 )
 
 // Status says how far along a feature is.
@@ -63,6 +65,8 @@ var catalog = []Definition{
 	// Counting runs on every site box from 0.1.7; the server drops counts from
 	// switched-off cameras, so no box capability is needed.
 	{Key: Insights, Status: StatusAvailable, PerCamera: true, AddOn: true},
+	// Every WhatsApp message costs money, so it is sold separately.
+	{Key: WhatsAppAlerts, Status: StatusAvailable, AddOn: true},
 	{Key: LiveView, Status: StatusAvailable, NeedsBox: true},
 	{Key: CameraHealth, Status: StatusAlwaysOn, EventTypes: []string{"camera_health"}},
 	{Key: FireSmoke, Status: StatusComingSoon},
@@ -107,7 +111,7 @@ func ForEventType(eventType string) (Key, bool) {
 // its minute allowance instead; always-on and coming-soon features by status.
 func PlanControlled(key Key) bool {
 	switch key {
-	case ZoneAlerts, Loitering, Attendance, Weapon, Insights:
+	case ZoneAlerts, Loitering, Attendance, Weapon, Insights, WhatsAppAlerts:
 		return true
 	}
 	return false
