@@ -129,7 +129,7 @@ func main() {
 		purger.Evidence = store
 	}
 	go purger.Run(runContext, 10*time.Minute, 24*time.Hour)
-	var notifier alerting.Notifier
+	var notifiers alerting.Notifiers
 	if botToken := strings.TrimSpace(os.Getenv("SYNCAM_TELEGRAM_BOT_TOKEN")); botToken != "" {
 		telegram := &siteingest.TelegramClient{Token: botToken}
 		targets := siteingest.NewPostgresTargetStore(pool)
@@ -143,12 +143,12 @@ func main() {
 			}
 			cooldown = time.Duration(seconds) * time.Second
 		}
-		notifier = &siteingest.TelegramNotifier{
+		notifiers = append(notifiers, &siteingest.TelegramNotifier{
 			Client: telegram, Targets: targets, Evidence: siteIngest.Evidence,
 			Describe: siteingest.NewRepositoryDescriber(repository, cameraRepository, zoneRepository),
 			Cooldown: cooldown,
 			Logf:     log.Printf,
-		}
+		})
 		go siteingest.RunTelegramLinker(runContext, telegram, targets, siteingest.SiteNamer(repository), log.Printf)
 		log.Print("telegram alerts enabled")
 		// Site box offline / back online notices go to the site's chats and,
@@ -173,9 +173,47 @@ func main() {
 	} else {
 		log.Print("telegram alerts disabled: set SYNCAM_TELEGRAM_BOT_TOKEN")
 	}
+	// WhatsApp alerts (ADR-022) through the Meta WhatsApp Cloud API. The
+	// platform owner grants them per workspace because each message costs money.
+	if token := strings.TrimSpace(os.Getenv("SYNCAM_WHATSAPP_TOKEN")); token != "" {
+		phoneNumberID := strings.TrimSpace(os.Getenv("SYNCAM_WHATSAPP_PHONE_NUMBER_ID"))
+		number := strings.TrimPrefix(strings.ReplaceAll(strings.TrimSpace(os.Getenv("SYNCAM_WHATSAPP_NUMBER")), " ", ""), "+")
+		appSecret := strings.TrimSpace(os.Getenv("SYNCAM_WHATSAPP_APP_SECRET"))
+		verifyToken := strings.TrimSpace(os.Getenv("SYNCAM_WHATSAPP_VERIFY_TOKEN"))
+		if phoneNumberID == "" || number == "" || appSecret == "" || verifyToken == "" {
+			log.Fatal("WhatsApp alerts need SYNCAM_WHATSAPP_PHONE_NUMBER_ID, SYNCAM_WHATSAPP_NUMBER, SYNCAM_WHATSAPP_APP_SECRET and SYNCAM_WHATSAPP_VERIFY_TOKEN with SYNCAM_WHATSAPP_TOKEN")
+		}
+		cooldown := siteingest.DefaultWhatsAppCooldown
+		if raw := strings.TrimSpace(os.Getenv("SYNCAM_WHATSAPP_COOLDOWN_SECONDS")); raw != "" {
+			seconds, err := strconv.Atoi(raw)
+			if err != nil || seconds < 1 || seconds > 3600 {
+				log.Fatal("SYNCAM_WHATSAPP_COOLDOWN_SECONDS must be a whole number of seconds from 1 to 3600")
+			}
+			cooldown = time.Duration(seconds) * time.Second
+		}
+		client := &siteingest.WhatsAppClient{Token: token, PhoneNumberID: phoneNumberID}
+		targets := siteingest.NewPostgresWhatsAppStore(pool)
+		siteIngest.WhatsApp = httpapi.WhatsAppOptions{Client: client, Targets: targets, Number: number, AppSecret: appSecret, VerifyToken: verifyToken}
+		featureService := siteIngest.Features
+		notifiers = append(notifiers, &siteingest.WhatsAppNotifier{
+			Client: client, Targets: targets, Evidence: siteIngest.Evidence,
+			Describe: siteingest.NewRepositoryDescriber(repository, cameraRepository, zoneRepository),
+			// Fail closed: no message is sent when the plan cannot be read.
+			Allowed: func(ctx context.Context, tenantID string) bool {
+				effective, err := featureService.Effective(ctx, tenantID)
+				return err == nil && effective[features.WhatsAppAlerts].On()
+			},
+			Language: envOrDefault("SYNCAM_WHATSAPP_TEMPLATE_LANG", "en"),
+			Cooldown: cooldown,
+			Logf:     log.Printf,
+		})
+		log.Print("whatsapp alerts enabled")
+	} else {
+		log.Print("whatsapp alerts disabled: set SYNCAM_WHATSAPP_TOKEN")
+	}
 	if strings.EqualFold(strings.TrimSpace(os.Getenv("SYNCAM_INPROCESS_OUTBOX")), "true") {
 		store := outbox.NewPostgresStore(pool)
-		dispatcher := outbox.Dispatcher{Store: store, Publisher: alerting.NewProjectorWithNotifier(pool, notifier), WorkerID: uuid.NewString(), BatchSize: 25}
+		dispatcher := outbox.Dispatcher{Store: store, Publisher: alerting.NewProjectorWithNotifier(pool, notifiers), WorkerID: uuid.NewString(), BatchSize: 25}
 		go outbox.RunAllTenants(runContext, dispatcher, store, time.Second, log.Printf)
 		log.Print("in-process alert worker enabled for all tenants")
 	}

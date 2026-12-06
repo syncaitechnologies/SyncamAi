@@ -4,7 +4,7 @@ import { selectSite } from "./alert-client";
 import { CameraDiscovery } from "./CameraDiscovery";
 import { Icon } from "./icon";
 import { qrMatrix, qrSvgPath } from "./qr";
-import type { PairingCode, SiteKey, TelegramTarget } from "./syncam-api";
+import type { PairingCode, SiteKey, TelegramTarget, WhatsAppList } from "./syncam-api";
 import { canRestart } from "./site-box-model";
 import type { WorkspaceData } from "./use-workspace";
 import { canManage, readWorkspace } from "./workspace";
@@ -13,10 +13,10 @@ import { canManage, readWorkspace } from "./workspace";
 const BOX_INSTALLER_URL = "https://github.com/syncaitechnologies/SyncamAi/releases/latest/download/SyncCamSetup.exe";
 
 /** A QR code of a link, dark on white so phone cameras read it in either theme. */
-function LinkQr({ url }: { url: string }) {
+function LinkQr({ url, label = "QR code that opens the SyncCam bot in Telegram" }: { url: string; label?: string }) {
   const { path, size } = useMemo(() => qrSvgPath(qrMatrix(url)), [url]);
   return (
-    <svg className="live-qr" viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" role="img" aria-label="QR code that opens the SyncCam bot in Telegram">
+    <svg className="live-qr" viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" role="img" aria-label={label}>
       <rect width={size} height={size} fill="#fff" />
       <path d={path} fill="#000" />
     </svg>
@@ -46,6 +46,9 @@ export function SiteSettings({ workspace, onNotify }: { workspace: WorkspaceData
   const [telegram, setTelegram] = useState<{ targets: TelegramTarget[]; bot: string; error: string }>({ targets: [], bot: "", error: "" });
   const [secret, setSecret] = useState("");
   const [link, setLink] = useState<{ code: string; bot: string; expires_at: string } | null>(null);
+  // null while loading or when the server has no WhatsApp set up: the step is then hidden.
+  const [whatsApp, setWhatsApp] = useState<WhatsAppList | null>(null);
+  const [waLink, setWaLink] = useState<{ code: string; number: string } | null>(null);
   const [pairing, setPairing] = useState<PairingCode | null>(null);
   const [finding, setFinding] = useState(false);
   const [restart, setRestart] = useState<"idle" | "confirm" | "sending">("idle");
@@ -59,6 +62,7 @@ export function SiteSettings({ workspace, onNotify }: { workspace: WorkspaceData
     api.listTelegram(api.siteId, abort.signal)
       .then((result) => setTelegram({ ...result, error: "" }))
       .catch((error: unknown) => setTelegram({ targets: [], bot: "", error: error instanceof Error ? error.message : "Telegram unavailable" }));
+    api.listWhatsApp(api.siteId, abort.signal).then(setWhatsApp).catch(() => setWhatsApp(null));
     return () => abort.abort();
   }, [api, version]);
 
@@ -302,6 +306,48 @@ export function SiteSettings({ workspace, onNotify }: { workspace: WorkspaceData
             </button>
           )}
         </section>
+
+        {whatsApp && (
+          <section className="panel live-card">
+            <header><span className="live-step">5</span><div><h2>WhatsApp alerts</h2><p>Each linked number gets a photo message on WhatsApp for every alert at this site.</p></div></header>
+            {!whatsApp.included ? (
+              <p className="live-muted">WhatsApp alerts aren't in your plan yet. Ask your SyncCam contact to add them.</p>
+            ) : (
+              <>
+                {!whatsApp.on && <p className="live-banner"><Icon name="clock" size={14} />WhatsApp alerts are switched off on the Features page, so linked numbers get nothing for now.</p>}
+                <ul className="live-list">
+                  {whatsApp.targets.length === 0 && <li className="live-muted">No numbers linked yet.</li>}
+                  {whatsApp.targets.map((target) => (
+                    <li key={target.id}>
+                      <span className={`live-dot ${target.muted ? "" : "ok"}`} />
+                      <span><strong>{target.profile_name ? `${target.profile_name} · ${target.number}` : target.number}</strong><small>{target.min_severity} severity and above</small></span>
+                      {manage && <button type="button" className="live-link danger" disabled={busy} onClick={() => void run(async () => { await api.deleteWhatsApp(target.id); onNotify("WhatsApp number removed"); refresh(); }, "Remove failed")}>Remove</button>}
+                    </li>
+                  ))}
+                </ul>
+                {waLink && (
+                  <div className="live-secret">
+                    <strong>Send the code on WhatsApp to finish linking (valid 15 minutes)</strong>
+                    <div className="live-telegram-link">
+                      <LinkQr url={`https://wa.me/${waLink.number}?text=LINK%20${waLink.code}`} label="QR code that opens WhatsApp with the link code ready to send" />
+                      <div>
+                        <small>Scan with the phone that should get alerts. WhatsApp opens with the message ready; press <strong>Send</strong>.</small>
+                        <a className="live-primary" href={`https://wa.me/${waLink.number}?text=LINK%20${waLink.code}`} target="_blank" rel="noreferrer">Open WhatsApp</a>
+                      </div>
+                    </div>
+                    <small>Or send <code>LINK {waLink.code}</code> to <strong>+{waLink.number}</strong> on WhatsApp. Sending STOP to that number stops the alerts.</small>
+                    <button type="button" className="secondary" onClick={() => { setWaLink(null); refresh(); }}>Done — refresh list</button>
+                  </div>
+                )}
+                {manage && site && (
+                  <button type="button" className="live-primary" disabled={busy} onClick={() => void run(async () => setWaLink(await api.createWhatsAppLink(site.id)), "WhatsApp link could not be created")}>
+                    <Icon name="bell" size={14} />Link a WhatsApp number
+                  </button>
+                )}
+              </>
+            )}
+          </section>
+        )}
       </div>
     </div>
   );

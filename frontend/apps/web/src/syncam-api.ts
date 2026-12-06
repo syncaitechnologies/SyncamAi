@@ -80,6 +80,16 @@ export type TelegramTarget = {
   min_severity: string;
   muted: boolean;
 };
+/** A linked WhatsApp number. The server only ever sends it masked, e.g. +9198•••••210. */
+export type WhatsAppTarget = {
+  id: string;
+  site_id: string;
+  number: string;
+  profile_name: string;
+  min_severity: string;
+  muted: boolean;
+};
+export type WhatsAppList = { targets: WhatsAppTarget[]; number: string; included: boolean; on: boolean };
 
 export type StaffMember = {
   id: string;
@@ -285,6 +295,29 @@ export class SyncamApi extends AlertApiClient {
 
   async deleteTelegram(targetId: string) {
     await this.request(`/v1/notifications/telegram/${encodeURIComponent(targetId)}`, { method: "DELETE" });
+  }
+
+  async listWhatsApp(siteId: string, signal?: AbortSignal): Promise<WhatsAppList> {
+    const query = new URLSearchParams({ site_id: siteId });
+    const payload = (await this.request(`/v1/notifications/whatsapp?${query}`, { method: "GET", signal })) as {
+      data: WhatsAppTarget[];
+      meta?: { number?: string; included?: boolean; on?: boolean };
+    };
+    return { targets: payload.data, number: payload.meta?.number ?? "", included: payload.meta?.included ?? false, on: payload.meta?.on ?? false };
+  }
+
+  async createWhatsAppLink(siteId: string) {
+    return data<{ code: string; expires_at: string; number: string }>(
+      await this.request("/v1/notifications/whatsapp/link-codes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ site_id: siteId }),
+      }),
+    );
+  }
+
+  async deleteWhatsApp(targetId: string) {
+    await this.request(`/v1/notifications/whatsapp/${encodeURIComponent(targetId)}`, { method: "DELETE" });
   }
 
   async listStaff(siteId: string, signal?: AbortSignal) {

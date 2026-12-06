@@ -47,6 +47,8 @@ type SiteIngestOptions struct {
 	Features *features.Service
 	// Analytics keeps anonymous door and table counts (ADR-020).
 	Analytics analytics.Store
+	// WhatsApp sends alerts to linked WhatsApp numbers (ADR-022).
+	WhatsApp WhatsAppOptions
 }
 
 type siteScopeContextKey struct{}
@@ -69,6 +71,7 @@ func (s *Server) registerSiteIngestRoutes() {
 	s.mux.Handle("GET /v1/notifications/telegram", s.authenticate(http.HandlerFunc(s.listTelegramTargets)))
 	s.mux.Handle("POST /v1/notifications/telegram/link-codes", s.authenticate(http.HandlerFunc(s.createTelegramLinkCode)))
 	s.mux.Handle("DELETE /v1/notifications/telegram/{id}", s.authenticate(http.HandlerFunc(s.deleteTelegramTarget)))
+	s.registerWhatsAppRoutes()
 	s.registerAttendanceRoutes()
 	s.registerLiveViewRoutes()
 	s.registerPairingRoutes()
