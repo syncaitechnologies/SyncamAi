@@ -1,7 +1,7 @@
 name: site-box-installer
 
-# Pull requests that touch the site box build the installer and keep it as a
-# workflow artifact for 7 days. A tag box-v<version> builds, signs the update
+# Pull requests that touch the site box build the Windows installer and the
+# Linux package and keep them as workflow artifacts for 7 days. A tag box-v<version> builds, signs the update
 # manifest with SYNCAM_RELEASE_SIGNING_KEY and publishes a GitHub release that
 # installed boxes update from.
 on:
@@ -44,9 +44,28 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  build-linux:
+    runs-on: ubuntu-latest
+    # Debian 11's glibc (2.31) keeps the build running on Ubuntu 20.04+ and Debian 11+.
+    container: python:3.12-bullseye
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build SyncCamBox-linux-x86_64.tar.gz
+        run: |
+          version=""
+          case "$GITHUB_REF" in refs/tags/box-v*) version="${GITHUB_REF_NAME#box-v}" ;; esac
+          PYTHON=python3 bash installer/build-linux.sh $version
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SyncCamBox-linux
+          path: dist/*.tar.gz
+          retention-days: 7
+          if-no-files-found: error
+
   release:
     if: startsWith(github.ref, 'refs/tags/box-v')
-    needs: build
+    needs: [build, build-linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -60,12 +79,19 @@ jobs:
         with:
           name: SyncCamSetup
           path: dist
-      - name: Sign the update manifest
+      - uses: actions/download-artifact@v8
+        with:
+          name: SyncCamBox-linux
+          path: dist
+      - name: Sign the update manifests
         env:
           SYNCAM_RELEASE_SIGNING_KEY: ${{ secrets.SYNCAM_RELEASE_SIGNING_KEY }}
         run: |
           version="${GITHUB_REF_NAME#box-v}"
           python installer/release_manifest.py sign --installer "dist/SyncCamSetup-${version}.exe" \
+            --version "${version}" --tag "${GITHUB_REF_NAME}" --out dist
+          python installer/release_manifest.py sign --platform linux-x86_64 \
+            --installer "dist/SyncCamBox-linux-x86_64-${version}.tar.gz" \
             --version "${version}" --tag "${GITHUB_REF_NAME}" --out dist
       - name: Publish the release
         env:
@@ -73,6 +99,8 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#box-v}"
           gh release create "${GITHUB_REF_NAME}" --title "SyncCam Box ${version}" \
-            --notes "Windows installer for the SyncCam site box. Installed boxes update to this version automatically." \
+            --notes "Windows installer and Linux (x86_64) package for the SyncCam site box. Installed boxes update to this version automatically." \
             "dist/SyncCamSetup-${version}.exe" dist/SyncCamSetup.exe \
-            dist/syncam-box-manifest.json dist/syncam-box-manifest.json.sig
+            dist/syncam-box-manifest.json dist/syncam-box-manifest.json.sig \
+            "dist/SyncCamBox-linux-x86_64-${version}.tar.gz" dist/SyncCamBox-linux-x86_64.tar.gz \
+            dist/syncam-box-manifest-linux-x86_64.json dist/syncam-box-manifest-linux-x86_64.json.sig

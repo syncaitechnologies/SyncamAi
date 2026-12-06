@@ -180,37 +180,50 @@ class UpdaterTest(unittest.TestCase):
 
     def test_signed_manifest(self) -> None:
         body, signature = _manifest(self.private)
-        info = self.updater.verify_manifest(body, signature, (self.other_public, self.public))
+        info = self.updater.verify_manifest(body, signature, (self.other_public, self.public), platform="win32")
         self.assertEqual((info.version, info.url.rsplit("/", 1)[-1]), ("0.2.0", "SyncCamSetup-0.2.0.exe"))
         with self.assertRaises(ValueError):
-            self.updater.verify_manifest(body, signature, (self.other_public,))
+            self.updater.verify_manifest(body, signature, (self.other_public,), platform="win32")
         with self.assertRaises(ValueError):
-            self.updater.verify_manifest(body.replace(b"0.2.0", b"9.2.0"), signature, (self.public,))
+            self.updater.verify_manifest(body.replace(b"0.2.0", b"9.2.0"), signature, (self.public,), platform="win32")
         with self.assertRaises(ValueError):
-            self.updater.verify_manifest(body, b"not base64!", (self.public,))
+            self.updater.verify_manifest(body, b"not base64!", (self.public,), platform="win32")
+        with self.assertRaises(ValueError, msg="a Linux box never runs the Windows installer"):
+            self.updater.verify_manifest(body, signature, (self.public,), platform="linux")
         for overrides in (
             {"url": "https://evil.example/SyncCamSetup-0.2.0.exe"},
             {"url": REPO + "box-v0.2.0/other.exe"},
             {"url": REPO + "box-v0.2.0/../../x/SyncCamSetup-0.2.0.exe"},
+            {"url": REPO + "box-v0.2.0/SyncCamBox-linux-x86_64-0.2.0.tar.gz"},
             {"sha256": "abc"},
             {"version": "0.2"},
         ):
             bad, bad_signature = _manifest(self.private, **overrides)
             with self.assertRaises(ValueError, msg=str(overrides)):
-                self.updater.verify_manifest(bad, bad_signature, (self.public,))
+                self.updater.verify_manifest(bad, bad_signature, (self.public,), platform="win32")
+
+    def test_linux_boxes_read_their_own_manifest(self) -> None:
+        self.assertTrue(self.updater.manifest_url("win32").endswith("/latest/download/syncam-box-manifest.json"), "installed Windows boxes keep their URL")
+        self.assertTrue(self.updater.manifest_url("linux").endswith("/latest/download/syncam-box-manifest-linux-x86_64.json"))
+        body, signature = _manifest(self.private, url=REPO + "box-v0.2.0/SyncCamBox-linux-x86_64-0.2.0.tar.gz")
+        url = self.updater.manifest_url("linux")
+        fetched = {url: body, url + ".sig": signature}
+        info = self.updater.check_for_update("0.1.9", fetch=lambda url, limit: fetched[url], public_keys=(self.public,), platform="linux")
+        self.assertEqual(info.url.rsplit("/", 1)[-1], "SyncCamBox-linux-x86_64-0.2.0.tar.gz")
 
     def test_check_only_offers_newer_versions(self) -> None:
         body, signature = _manifest(self.private)
-        fetched = {self.updater.MANIFEST_URL: body, self.updater.MANIFEST_URL + ".sig": signature}
+        url = self.updater.manifest_url("win32")
+        fetched = {url: body, url + ".sig": signature}
 
-        def fetch(url, limit):
-            return fetched[url]
+        def check(current, **kwargs):
+            return self.updater.check_for_update(current, fetch=lambda url, limit: fetched[url], platform="win32", **kwargs)
 
-        self.assertEqual(self.updater.check_for_update("0.1.9", fetch=fetch, public_keys=(self.public,)).version, "0.2.0")
-        self.assertIsNone(self.updater.check_for_update("0.2.0", fetch=fetch, public_keys=(self.public,)))
-        self.assertIsNone(self.updater.check_for_update("1.0.0", fetch=fetch, public_keys=(self.public,)), "no downgrades")
+        self.assertEqual(check("0.1.9", public_keys=(self.public,)).version, "0.2.0")
+        self.assertIsNone(check("0.2.0", public_keys=(self.public,)))
+        self.assertIsNone(check("1.0.0", public_keys=(self.public,)), "no downgrades")
         with self.assertRaises(self.updater.UpdatesDisabled):
-            self.updater.check_for_update("0.1.0", fetch=fetch, public_keys=())
+            check("0.1.0", public_keys=())
 
     def test_download_checks_the_signed_hash(self) -> None:
         info = self.updater.UpdateInfo("0.2.0", REPO + "box-v0.2.0/SyncCamSetup-0.2.0.exe", hashlib.sha256(b"installer").hexdigest())
@@ -247,6 +260,42 @@ class UpdaterTest(unittest.TestCase):
         self.assertEqual(task.findtext("t:Principals/t:Principal/t:UserId", namespaces=namespace), "S-1-5-18")
         self.assertEqual(task.findtext("t:Actions/t:Exec/t:Command", namespaces=namespace), str(installer))
         self.assertIn("/VERYSILENT", task.findtext("t:Actions/t:Exec/t:Arguments", namespaces=namespace))
+
+    def _tarball(self, folder: pathlib.Path, members: dict[str, bytes], name: str = "SyncCamBox-linux-x86_64-0.2.0.tar.gz") -> pathlib.Path:
+        import tarfile
+
+        archive = folder / name
+        with tarfile.open(archive, "w:gz") as bundle:
+            for member, data in members.items():
+                info = tarfile.TarInfo(member)
+                info.size, info.mode = len(data), 0o755
+                bundle.addfile(info, io.BytesIO(data))
+        return archive
+
+    def test_linux_update_runs_install_sh_as_its_own_systemd_unit(self) -> None:
+        calls = []
+        with tempfile.TemporaryDirectory() as directory:
+            folder = pathlib.Path(directory)
+            (folder / "SyncCamBox-linux-x86_64-0.1.0" / "syncam-box").mkdir(parents=True)
+            (folder / "SyncCamBox-linux-x86_64-0.1.0.tar.gz").write_bytes(b"old")
+            archive = self._tarball(folder, {"syncam-box/install.sh": b"#!/bin/sh\n", "syncam-box/syncam-box": b"bin"})
+            self.updater.launch_linux_install(archive, folder / "install.log", run=lambda args, **kwargs: calls.append(args))
+            script = folder / "SyncCamBox-linux-x86_64-0.2.0" / "syncam-box" / "install.sh"
+            self.assertEqual(script.read_bytes(), b"#!/bin/sh\n")
+            self.assertEqual(sorted(path.name for path in folder.iterdir()), ["SyncCamBox-linux-x86_64-0.2.0", "SyncCamBox-linux-x86_64-0.2.0.tar.gz"], "older packages are removed")
+        (args,) = calls
+        self.assertEqual(args[:3], ["systemd-run", "--unit=syncam-box-update", "--collect"])
+        self.assertEqual(args[-1], str(script), "install.sh runs without --code, so the pairing is kept")
+        self.assertIn(f"--property=StandardOutput=append:{folder / 'install.log'}", args)
+
+    def test_linux_update_refuses_unsafe_archives(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            folder = pathlib.Path(directory)
+            for members in ({"../escape.sh": b"x"}, {"/etc/cron.d/x": b"x"}, {"syncam-box/other": b"x"}):
+                archive = self._tarball(folder, members)
+                with self.assertRaises(Exception, msg=str(members)):
+                    self.updater.launch_linux_install(archive, folder / "install.log", run=lambda args, **kwargs: self.fail("must not run"))
+            self.assertFalse((folder.parent / "escape.sh").exists())
 
     def test_updater_states(self) -> None:
         info = self.updater.UpdateInfo("0.2.0", REPO + "box-v0.2.0/SyncCamSetup-0.2.0.exe", "0" * 64)
@@ -302,9 +351,18 @@ class UpdaterTest(unittest.TestCase):
                 self.assertEqual(tool.main(["sign", "--installer", str(installer), "--version", "0.2.0", "--tag", "box-v0.2.0", "--out", str(folder)]), 0)
                 self.assertEqual(tool.main(["sign", "--installer", str(installer), "--version", "0.2.0", "--tag", "box-v0.3.0", "--out", str(folder)]), 1)
             body = (folder / "syncam-box-manifest.json").read_bytes()
-            info = self.updater.verify_manifest(body, (folder / "syncam-box-manifest.json.sig").read_bytes(), (self.public,))
+            info = self.updater.verify_manifest(body, (folder / "syncam-box-manifest.json.sig").read_bytes(), (self.public,), platform="win32")
             self.assertEqual(info.sha256, hashlib.sha256(b"installer").hexdigest())
             self.assertEqual(info.url, REPO + "box-v0.2.0/SyncCamSetup-0.2.0.exe")
+
+            package = folder / "SyncCamBox-linux-x86_64-0.2.0.tar.gz"
+            package.write_bytes(b"package")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(tool.main(["sign", "--platform", "linux-x86_64", "--installer", str(package), "--version", "0.2.0", "--tag", "box-v0.2.0", "--out", str(folder)]), 0)
+            name = folder / "syncam-box-manifest-linux-x86_64.json"
+            info = self.updater.verify_manifest(name.read_bytes(), pathlib.Path(f"{name}.sig").read_bytes(), (self.public,), platform="linux")
+            self.assertEqual(info.url, REPO + "box-v0.2.0/SyncCamBox-linux-x86_64-0.2.0.tar.gz")
+            self.assertEqual(tool.MANIFESTS["linux-x86_64"], self.updater.manifest_url("linux").rsplit("/", 1)[-1], "tool and boxes agree")
 
 
 class SetupCommandTest(unittest.TestCase):

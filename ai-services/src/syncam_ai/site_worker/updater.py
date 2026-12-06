@@ -12,6 +12,10 @@ It then downloads the installer into the box folder (SYSTEM and
 Administrators only), checks its SHA-256 from the signed manifest and hands
 it to Windows Task Scheduler as a one-off SYSTEM task, so the installer runs
 outside this process and can stop and restart the box.
+
+Linux boxes read ``syncam-box-manifest-linux-x86_64.json`` instead, download
+the .tar.gz, unpack it and start its ``install.sh`` with ``systemd-run`` as a
+separate unit, so restarting the box service does not stop the update.
 """
 
 from __future__ import annotations
@@ -20,7 +24,10 @@ import base64
 import json
 import logging
 import re
+import shutil
 import subprocess
+import sys
+import tarfile
 import threading
 import urllib.request
 from dataclasses import dataclass
@@ -34,15 +41,31 @@ from .release_keys import RELEASE_PUBLIC_KEYS
 _LOG = logging.getLogger(__name__)
 
 REPOSITORY = "https://github.com/syncaitechnologies/SyncamAi"
-MANIFEST_URL = f"{REPOSITORY}/releases/latest/download/syncam-box-manifest.json"
 DOWNLOAD_PREFIX = f"{REPOSITORY}/releases/download/"
 CHECK_INTERVAL_SECONDS = 24 * 3600
 FIRST_CHECK_DELAY_SECONDS = 300
 MAX_MANIFEST_BYTES = 64 * 1024
 MAX_INSTALLER_BYTES = 1024 * 1024 * 1024
 UPDATE_TASK = "SyncCam Box Update"
+LINUX_UPDATE_UNIT = "syncam-box-update"
 _VERSION = re.compile(r"^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})$")
-_INSTALLER_NAME = re.compile(r"^SyncCamSetup-[0-9.]+\.exe$")
+# Per platform: the manifest a box reads and the only asset name it accepts.
+# Windows keeps the original manifest name so boxes already installed keep updating.
+_RELEASES = {
+    "win32": ("syncam-box-manifest.json", re.compile(r"^SyncCamSetup-[0-9.]+\.exe$")),
+    "linux": ("syncam-box-manifest-linux-x86_64.json", re.compile(r"^SyncCamBox-linux-x86_64-[0-9.]+\.tar\.gz$")),
+}
+
+
+def _release(platform: str) -> tuple[str, re.Pattern[str]]:
+    return _RELEASES.get(platform, _RELEASES["win32"])
+
+
+def manifest_url(platform: str = sys.platform) -> str:
+    return f"{REPOSITORY}/releases/latest/download/{_release(platform)[0]}"
+
+
+MANIFEST_URL = manifest_url()
 
 Fetch = Callable[[str, int], bytes]
 
@@ -77,7 +100,9 @@ def fetch_url(url: str, limit: int) -> bytes:
     return body
 
 
-def verify_manifest(manifest: bytes, signature: bytes, public_keys: tuple[str, ...]) -> UpdateInfo:
+def verify_manifest(
+    manifest: bytes, signature: bytes, public_keys: tuple[str, ...], *, platform: str = sys.platform
+) -> UpdateInfo:
     """The update the manifest describes, if one of ``public_keys`` signed it."""
 
     from cryptography.exceptions import InvalidSignature
@@ -103,7 +128,7 @@ def verify_manifest(manifest: bytes, signature: bytes, public_keys: tuple[str, .
     version, url, digest = str(data.get("version", "")), str(data.get("url", "")), str(data.get("sha256", "")).lower()
     parse_version(version)
     name = url.rsplit("/", 1)[-1]
-    if not url.startswith(DOWNLOAD_PREFIX) or not _INSTALLER_NAME.match(name) or ".." in url:
+    if not url.startswith(DOWNLOAD_PREFIX) or not _release(platform)[1].match(name) or ".." in url:
         raise ValueError("the update URL is not a SyncCam release asset")
     if not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise ValueError("the update manifest has no valid SHA-256")
@@ -115,12 +140,14 @@ def check_for_update(
     *,
     fetch: Fetch = fetch_url,
     public_keys: tuple[str, ...] = RELEASE_PUBLIC_KEYS,
+    platform: str = sys.platform,
 ) -> UpdateInfo | None:
     if not public_keys:
         raise UpdatesDisabled("this build has no release key, so automatic updates are off")
-    manifest = fetch(MANIFEST_URL, MAX_MANIFEST_BYTES)
-    signature = fetch(MANIFEST_URL + ".sig", 1024)
-    info = verify_manifest(manifest, signature, public_keys)
+    url = manifest_url(platform)
+    manifest = fetch(url, MAX_MANIFEST_BYTES)
+    signature = fetch(url + ".sig", 1024)
+    info = verify_manifest(manifest, signature, public_keys, platform=platform)
     return info if parse_version(info.version) > parse_version(current) else None
 
 
@@ -186,6 +213,43 @@ def schedule_installer(installer: Path, log_file: Path, *, run: Callable[..., An
     run(["schtasks", "/Run", "/TN", UPDATE_TASK], check=True, capture_output=True)
 
 
+def launch_linux_install(archive: Path, log_file: Path, *, run: Callable[..., Any] = subprocess.run) -> None:
+    """Unpack the verified .tar.gz and run its install.sh as its own systemd unit."""
+
+    folder = archive.with_name(archive.name.removesuffix(".tar.gz"))
+    for old in archive.parent.glob("SyncCamBox-linux-x86_64-*"):
+        # Earlier packages and unpacked folders, a few hundred MB each.
+        if old.is_dir():
+            shutil.rmtree(old, ignore_errors=True)
+        elif old != archive:
+            old.unlink(missing_ok=True)
+    with tarfile.open(archive, "r:gz") as bundle:
+        # "data" refuses absolute paths, links out of the folder and device files.
+        bundle.extractall(folder, filter="data")
+    script = folder / "syncam-box" / "install.sh"
+    if not script.is_file():
+        raise ValueError("the update has no install.sh")
+    run(
+        [
+            "systemd-run",
+            f"--unit={LINUX_UPDATE_UNIT}",
+            "--collect",
+            f"--property=StandardOutput=append:{log_file}",
+            f"--property=StandardError=append:{log_file}",
+            str(script),
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+
+def launch_installer(installer: Path, log_file: Path) -> None:
+    if sys.platform == "linux":
+        launch_linux_install(installer, log_file)
+    else:
+        schedule_installer(installer, log_file)
+
+
 class Updater(threading.Thread):
     """Checks once a day; installs only when ``install`` is set (installed boxes)."""
 
@@ -197,7 +261,7 @@ class Updater(threading.Thread):
         install: bool,
         check: Callable[[str], UpdateInfo | None] = check_for_update,
         download: Callable[[UpdateInfo, Path], Path] = download_installer,
-        launch: Callable[[Path, Path], None] = schedule_installer,
+        launch: Callable[[Path, Path], None] = launch_installer,
         interval: float = CHECK_INTERVAL_SECONDS,
         first_delay: float = FIRST_CHECK_DELAY_SECONDS,
     ) -> None:

@@ -10,12 +10,17 @@ administrator) with the reason below.
 It cannot stop someone choosing Sleep or Shut down, closing a laptop lid set to
 "sleep", or a power cut. Set ``"keep_awake": false`` in the site config to
 turn it off, for example on a laptop that should sleep on battery.
+
+On Linux the syncam-box systemd service holds a ``systemd-inhibit`` sleep
+lock around the box and sets ``SYNCAM_SLEEP_INHIBITED=1``
+(installer/linux/syncam-box-service); this class only reports it.
 """
 
 from __future__ import annotations
 
 import ctypes
 import logging
+import os
 import sys
 from typing import Any
 
@@ -70,14 +75,18 @@ class KeepAwake:
         self._kernel32 = kernel32
         self._handle: Any = None
         self._thread_state = False
+        self._inhibited = False
 
     @property
     def active(self) -> bool:
-        return self._handle is not None or self._thread_state
+        return self._handle is not None or self._thread_state or self._inhibited
 
     def start(self) -> bool:
         """Ask Windows not to sleep. Returns True when it accepted."""
 
+        if self._platform == "linux":
+            self._inhibited = os.environ.get("SYNCAM_SLEEP_INHIBITED") == "1"
+            return self._inhibited
         if self.active or not self._enabled or self._platform != "win32":
             return self.active
         try:
@@ -107,6 +116,7 @@ class KeepAwake:
     def stop(self) -> None:
         """Let the computer sleep normally again."""
 
+        self._inhibited = False
         kernel32 = self._kernel32
         if kernel32 is None:
             return

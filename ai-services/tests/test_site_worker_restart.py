@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import pathlib
 import sys
 import unittest
@@ -80,9 +81,18 @@ class KeepAwakeTest(unittest.TestCase):
     def test_off_when_disabled_or_not_windows(self) -> None:
         kernel32 = _Kernel32()
         self.assertFalse(KeepAwake(enabled=False, platform="win32", kernel32=kernel32).start())
-        self.assertFalse(KeepAwake(platform="linux", kernel32=kernel32).start())
+        with mock.patch.dict(os.environ, {"SYNCAM_SLEEP_INHIBITED": ""}):
+            self.assertFalse(KeepAwake(platform="linux", kernel32=kernel32).start())
         self.assertEqual(kernel32.calls, [])
         KeepAwake(platform="linux").stop()
+
+    def test_linux_reports_the_service_sleep_lock(self) -> None:
+        awake = KeepAwake(platform="linux")
+        with mock.patch.dict(os.environ, {"SYNCAM_SLEEP_INHIBITED": "1"}):
+            self.assertTrue(awake.start())
+        self.assertTrue(awake.active)
+        awake.stop()
+        self.assertFalse(awake.active)
 
     def test_config_switch_and_status_page(self) -> None:
         raw = {"backend_url": "https://api.example", "models": {"detector": "m.onnx"}}
@@ -90,7 +100,7 @@ class KeepAwakeTest(unittest.TestCase):
         self.assertFalse(parse_local_config({**raw, "keep_awake": False}, environ={"SYNCAM_SITE_KEY": "sck_x"}).keep_awake)
         page = status.render_status_html({"paired": True, "keeps_awake": False, "worker": {"connected": True}})
         self.assertIn("Keeping this computer awake", page)
-        self.assertIn("set Sleep to Never", page)
+        self.assertRegex(page, "set Sleep to Never|never sleep", "the hint says how to stop sleep on this platform")
         self.assertNotIn("Keeping this computer awake", status.render_status_html({"paired": False, "worker": {}}))
 
 

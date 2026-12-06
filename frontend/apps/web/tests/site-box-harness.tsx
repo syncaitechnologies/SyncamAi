@@ -25,6 +25,7 @@ function Fixture() {
     siteId: site.id,
     async listSiteKeys() { return [key]; },
     async listTelegram() { return { targets: [], bot: "SyncCamFixtureBot" }; },
+    async createPairingCode() { return { code: "K7Q4-XM92", expires_at: new Date(Date.now() + 15 * 60_000).toISOString() }; },
     // ?wa=plan: not in the plan, ?wa=off: switched off, ?wa=none: server has no WhatsApp.
     async listWhatsApp() {
       if (whatsApp === "none") throw new Error("WhatsApp alerts are not configured.");

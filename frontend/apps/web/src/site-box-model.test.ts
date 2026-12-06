@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canRestart, restartFailure } from "./site-box-model.ts";
+import { canRestart, linuxInstallCommand, restartFailure } from "./site-box-model.ts";
 
 test("older boxes get a clear explanation instead of a raw error", () => {
   assert.match(restartFailure("unknown setup task 'restart'"), /older version/);
@@ -19,4 +19,13 @@ test("only managers see the button, and only while the box is online", () => {
   assert.equal(canRestart(true, true), true);
   assert.equal(canRestart(true, false), false);
   assert.equal(canRestart(false, true), false);
+});
+
+test("the Linux install command downloads, unpacks and pairs in one line", () => {
+  const command = linuxInstallCommand("K7Q4-XM92");
+  assert.equal(
+    command,
+    "curl -fsSL https://github.com/syncaitechnologies/SyncamAi/releases/latest/download/SyncCamBox-linux-x86_64.tar.gz | tar -xz && sudo ./syncam-box/install.sh --code K7Q4-XM92",
+  );
+  assert.ok(linuxInstallCommand("K7Q4; rm -rf /").endsWith("--code K7Q4rm-rf"), "only code characters reach the shell");
 });

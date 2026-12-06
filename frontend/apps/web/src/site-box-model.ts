@@ -22,3 +22,11 @@ export function restartFailure(message: string | undefined): string {
 export function canRestart(manage: boolean, boxOnline: boolean): boolean {
   return manage && boxOnline;
 }
+
+export const BOX_LINUX_URL = "https://github.com/syncaitechnologies/SyncamAi/releases/latest/download/SyncCamBox-linux-x86_64.tar.gz";
+
+/** One line to paste into a Linux terminal: download, unpack, install and pair. */
+export function linuxInstallCommand(code: string): string {
+  // Pairing codes are letters, digits and a dash; anything else never reaches the shell line.
+  return `curl -fsSL ${BOX_LINUX_URL} | tar -xz && sudo ./syncam-box/install.sh --code ${code.replace(/[^A-Za-z0-9-]/g, "")}`;
+}

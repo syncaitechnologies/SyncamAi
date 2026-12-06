@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import sys
 import threading
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,6 +19,15 @@ from typing import Any, Callable, Mapping
 
 _LOG = logging.getLogger(__name__)
 StatusProvider = Callable[[], Mapping[str, Any]]
+if sys.platform == "linux":
+    _PAIR_HINT = "Run: sudo /opt/syncam-box/current/syncam-box pair --code &lt;code&gt;"
+    _SLEEP_HINT = (
+        "If this computer goes to sleep, alerts stop. The syncam-box service could not hold a sleep lock "
+        "(systemd-inhibit); set this computer to never sleep in its power settings."
+    )
+else:
+    _PAIR_HINT = "Run the installer again, or: syncam-box.exe pair --code &lt;code&gt;"
+    _SLEEP_HINT = "If this computer goes to sleep, alerts stop. In Windows Settings &gt; System &gt; Power, set Sleep to Never."
 
 
 def _age(seconds: Any) -> str:
@@ -54,14 +64,10 @@ def render_status_html(status: Mapping[str, Any]) -> str:
         # settings cannot be read); say so instead of showing a blank page.
         checks.append(("Site box started", False, escape(str(problem))))
     if paired is not None:
-        checks.append(("Paired with SyncCam", bool(paired), "Run the installer again, or: syncam-box.exe pair --code &lt;code&gt;"))
+        checks.append(("Paired with SyncCam", bool(paired), _PAIR_HINT))
     checks.append(("Connected to SyncCam", connected, offline_hint))
     if "keeps_awake" in status:
-        checks.append((
-            "Keeping this computer awake",
-            bool(status.get("keeps_awake")),
-            "If this computer goes to sleep, alerts stop. In Windows Settings &gt; System &gt; Power, set Sleep to Never.",
-        ))
+        checks.append(("Keeping this computer awake", bool(status.get("keeps_awake")), _SLEEP_HINT))
     if worker.get("trial_ended"):
         checks.append(("SyncCam plan active", False, "The free trial of this workspace has ended, so alerts are not sent. Contact SyncCam to keep using it."))
     check_rows = "".join(
