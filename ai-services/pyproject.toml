@@ -12,13 +12,13 @@ license = "LicenseRef-Proprietary"
 [project.optional-dependencies]
 person-detector = [
   "numpy==2.5.5",
-  "openvino==2026.4.1",
+  "openvino==2026.5.0",
 ]
 site-worker = [
   # numpy, openvino, opencv and cryptography are pinned to the versions
   # tested live on a box; bump each in its own PR.
   "numpy==2.5.5",
-  "openvino==2026.4.1",
+  "openvino==2026.5.0",
   "opencv-python-headless==5.1.0.95",
   "tzdata>=2024.1",
   "cryptography==50.0.2",
