@@ -149,9 +149,11 @@ func (s *Server) siteConfiguration(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	activeCameras := make([]siteCamera, 0, len(cameras))
+	activeIDs := make(map[string]bool, len(cameras))
 	for _, camera := range cameras {
 		if camera.SiteID == scope.SiteID && camera.LifecycleStatus != "retired" {
 			activeCameras = append(activeCameras, siteCamera{ID: camera.ID, Name: camera.Name})
+			activeIDs[camera.ID] = true
 		}
 	}
 	siteFeatures, err := s.siteFeatures(r.Context(), scope.TenantID, activeCameras)
@@ -161,7 +163,8 @@ func (s *Server) siteConfiguration(w http.ResponseWriter, r *http.Request) {
 	}
 	visibleZones := make([]zones.Zone, 0, len(listedZones))
 	for _, zone := range listedZones {
-		if zone.SiteID == scope.SiteID {
+		// A removed camera's zones would keep raising alerts from a box that still streams it.
+		if zone.SiteID == scope.SiteID && (zone.CameraID == "" || activeIDs[zone.CameraID]) {
 			visibleZones = append(visibleZones, zone)
 		}
 	}

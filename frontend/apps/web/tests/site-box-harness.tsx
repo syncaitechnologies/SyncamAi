@@ -21,7 +21,15 @@ const key: SiteKey = { id: "key-1", site_id: site.id, label: "Front desk PC", cr
 function Fixture() {
   const [log, setLog] = useState<string[]>([]);
   const [toast, setToast] = useState("");
+  const [cameras, setCameras] = useState([
+    { id: "cam-1111-fixture", site_id: site.id, name: "Gate 1" },
+    { id: "cam-2222-fixture", site_id: site.id, name: "Camera 2" },
+  ] as unknown as WorkspaceData["cameras"]);
   const api = useMemo(() => ({
+    async retireCamera(id: string) {
+      setLog((current) => [...current, `remove camera ${id}`]);
+      setCameras((current) => current.filter((camera) => camera.id !== id));
+    },
     siteId: site.id,
     async listSiteKeys() { return [key]; },
     async listTelegram() { return { targets: [], bot: "SyncCamFixtureBot" }; },
@@ -43,7 +51,7 @@ function Fixture() {
     },
   }) as unknown as SyncamApi, []);
   const workspace: WorkspaceData = {
-    api, sites: [site], site, cameras: [], zones: [], names: { cameras: {}, zones: {} },
+    api, sites: [site], site, cameras, zones: [], names: { cameras: {}, zones: {} },
     loading: false, error: "", errorCode: "", reload: () => {},
   };
   return <>

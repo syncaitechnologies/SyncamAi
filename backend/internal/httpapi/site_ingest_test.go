@@ -171,6 +171,27 @@ func TestSiteConfigurationReturnsCamerasAndScheduledZones(t *testing.T) {
 	}
 }
 
+func TestRemovedCameraAndItsZonesLeaveTheSiteConfiguration(t *testing.T) {
+	fixture := newIngestFixture(t)
+	headers := map[string]string{tenantHeader: ingestTenant, "X-Correlation-Id": "99999999-9999-4999-8999-999999999999"}
+	if response := fixture.do(http.MethodDelete, "/v1/cameras/"+ingestCamera, "valid", nil, "", headers); response.Code != http.StatusOK {
+		t.Fatalf("remove camera: %d %s", response.Code, response.Body.String())
+	}
+	response := fixture.do(http.MethodGet, "/v1/site-ingest/config", fixture.rawKey, nil, "", nil)
+	var body struct {
+		Data struct {
+			Cameras []siteCamera `json:"cameras"`
+			Zones   []zones.Zone `json:"zones"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || response.Code != http.StatusOK {
+		t.Fatalf("config: %d %s", response.Code, response.Body.String())
+	}
+	if len(body.Data.Cameras) != 0 || len(body.Data.Zones) != 0 {
+		t.Fatalf("removed camera or its zone still delivered: %s", response.Body.String())
+	}
+}
+
 func TestEvidenceUploadAndAlertSnapshotRoundTrip(t *testing.T) {
 	fixture := newIngestFixture(t)
 	response := fixture.do(http.MethodPost, "/v1/site-ingest/evidence", fixture.rawKey, []byte("not a jpeg"), "image/jpeg", nil)
