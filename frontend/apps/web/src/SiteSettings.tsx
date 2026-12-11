@@ -5,7 +5,7 @@ import { CameraDiscovery } from "./CameraDiscovery";
 import { Icon } from "./icon";
 import { qrMatrix, qrSvgPath } from "./qr";
 import type { PairingCode, SiteKey, TelegramTarget, WhatsAppList } from "./syncam-api";
-import { BOX_LINUX_URL, canRestart, linuxInstallCommand } from "./site-box-model";
+import { BOX_LINUX_URL, canRestart, linuxInstallCommand, removeCameraQuestion } from "./site-box-model";
 import type { WorkspaceData } from "./use-workspace";
 import { canManage, readWorkspace } from "./workspace";
 
@@ -178,6 +178,10 @@ export function SiteSettings({ workspace, onNotify }: { workspace: WorkspaceData
                   <span className={`live-dot ${status ? (status.online ? "ok" : "bad") : ""}`} />
                   <span><strong>{camera.name}</strong><small>{status ? (status.online ? `Online · frame ${ago(status.seen)}` : `Offline · ${status.error || "no frames"}`) : "Waiting for the site box"}</small></span>
                   <button type="button" className="live-link" onClick={() => copy(camera.id, onNotify)} title="Copy camera ID"><code>{camera.id.slice(0, 8)}…</code> Copy ID</button>
+                  {manage && <button type="button" className="live-link danger" disabled={busy} aria-label={`Remove ${camera.name}`} onClick={() => {
+                    if (!window.confirm(removeCameraQuestion(camera.name))) return;
+                    void run(async () => { await api.retireCamera(camera.id); onNotify(`Camera "${camera.name}" removed`); reload(); }, "Camera could not be removed");
+                  }}>Remove</button>}
                 </li>
               );
             })}

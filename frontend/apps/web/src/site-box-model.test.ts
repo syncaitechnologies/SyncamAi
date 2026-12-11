@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canRestart, linuxInstallCommand, restartFailure } from "./site-box-model.ts";
+import { canRestart, linuxInstallCommand, removeCameraQuestion, restartFailure } from "./site-box-model.ts";
+
+test("removing a camera asks first and says past alerts stay", () => {
+  assert.match(removeCameraQuestion("Gate 1"), /^Remove "Gate 1"\?/);
+  assert.match(removeCameraQuestion("Gate 1"), /Past alerts stay/);
+  assert.match(removeCameraQuestion("  "), /^Remove "this camera"\?/);
+});
 
 test("older boxes get a clear explanation instead of a raw error", () => {
   assert.match(restartFailure("unknown setup task 'restart'"), /older version/);

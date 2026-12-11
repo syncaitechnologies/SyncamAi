@@ -23,6 +23,12 @@ export function canRestart(manage: boolean, boxOnline: boolean): boolean {
   return manage && boxOnline;
 }
 
+/** Asked before a camera is removed; the dashboard cannot bring it back. */
+export function removeCameraQuestion(name: string): string {
+  const label = name.trim() || "this camera";
+  return `Remove "${label}"? Its zones and alerts stop within a minute. Past alerts stay in the Alert Center.`;
+}
+
 export const BOX_LINUX_URL = "https://github.com/syncaitechnologies/SyncamAi/releases/latest/download/SyncCamBox-linux-x86_64.tar.gz";
 
 /** One line to paste into a Linux terminal: download, unpack, install and pair. */

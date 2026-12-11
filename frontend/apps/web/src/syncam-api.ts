@@ -153,6 +153,14 @@ export class SyncamApi extends AlertApiClient {
     );
   }
 
+  /** Retire a camera: it leaves the dashboard and the site box's configuration. The removal is audited. */
+  async retireCamera(cameraId: string) {
+    await this.request(`/v1/cameras/${encodeURIComponent(cameraId)}`, {
+      method: "DELETE",
+      headers: { "X-Correlation-Id": crypto.randomUUID() },
+    });
+  }
+
   async listZones(siteId: string, signal?: AbortSignal) {
     const query = new URLSearchParams({ site_id: siteId });
     return data<Zone[]>(await this.request(`/v1/zones?${query}`, { method: "GET", signal }));
